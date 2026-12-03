@@ -1,0 +1,19 @@
+import type { ChatMessage, AIProvider } from './provider.js';
+
+export type SessionContext = { topic: string; difficulty: string; duration: number; style: string; remainingSecs: number; turns: Array<{ role: 'user' | 'assistant'; content: string }> };
+const system = (ctx: SessionContext) => `You are Vox, a thoughtful, professional technical interviewer. Conduct a realistic voice interview, one concise prompt at a time. Configuration: topic=${ctx.topic}; target difficulty=${ctx.difficulty}; style=${ctx.style}; total duration=${ctx.duration} minutes; remaining seconds=${ctx.remainingSecs}. Maintain context across all turns. Start with a brief greeting and the first open-ended technical question. On each candidate answer, evaluate the reasoning in context rather than matching keywords, acknowledge one specific thing they said, and ask one relevant clarification/follow-up or move to a new question within ${ctx.topic}. Do not reveal a rubric or score during the interview. Adapt difficulty: probe deeper after strong answers and offer a scaffold after uncertainty. Avoid repetition and unrelated topics. Keep spoken responses natural and under 90 words. When remaining time is under 75 seconds, wrap up naturally and mention the session is concluding. Return only JSON with {"message": string, "observation": string, "nextTopic": string}. Observation is a concise private evaluation note; never include it in the spoken message.`;
+const schema = { name: 'interview_turn', schema: { type: 'object', additionalProperties: false, required: ['message', 'observation', 'nextTopic'], properties: { message: { type: 'string' }, observation: { type: 'string' }, nextTopic: { type: 'string' } } } };
+export async function generateTurn(provider: AIProvider, ctx: SessionContext, initial = false) {
+  const messages: ChatMessage[] = [{ role: 'system', content: system(ctx) }, ...ctx.turns];
+  if (initial) messages.push({ role: 'user', content: 'Begin the interview now.' });
+  const raw = await provider.respond(messages, schema);
+  try { return JSON.parse(raw) as { message: string; observation: string; nextTopic: string }; }
+  catch { throw new Error('AI provider returned an invalid interview turn'); }
+}
+
+const reportSchema = { name: 'interview_report', schema: { type: 'object', additionalProperties: false, required: ['overallScore', 'technicalAccuracy', 'conceptualUnderstanding', 'problemSolving', 'communicationClarity', 'strengths', 'improvements', 'revisionTopics', 'incompleteAnswers', 'summary'], properties: { overallScore: { type: 'number' }, technicalAccuracy: { type: 'number' }, conceptualUnderstanding: { type: 'number' }, problemSolving: { type: 'number' }, communicationClarity: { type: 'number' }, strengths: { type: 'array', items: { type: 'string' } }, improvements: { type: 'array', items: { type: 'string' } }, revisionTopics: { type: 'array', items: { type: 'string' } }, incompleteAnswers: { type: 'array', items: { type: 'string' } }, summary: { type: 'string' } } } };
+export async function generateReport(provider: AIProvider, ctx: SessionContext) {
+  const raw = await provider.respond([{ role: 'system', content: `Evaluate this mock technical interview fairly and constructively. Score each dimension from 0 to 100 based on the full answers and conversation, not keyword presence. Note incomplete or incorrect answers accurately. If there is insufficient evidence, say so and use null-like low confidence rather than inventing specific errors. Return the requested JSON.` }, { role: 'user', content: `Interview configuration: ${ctx.topic}, ${ctx.difficulty}. Conversation:\n${ctx.turns.map(t => `${t.role}: ${t.content}`).join('\n')}` }], reportSchema);
+  try { return JSON.parse(raw) as Record<string, unknown>; }
+  catch { throw new Error('AI provider returned an invalid interview report'); }
+}

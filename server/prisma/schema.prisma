@@ -1,0 +1,99 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String            @id @default(cuid())
+  email     String            @unique
+  name      String?
+  password  String
+  createdAt DateTime          @default(now())
+  sessions  InterviewSession[]
+}
+
+model InterviewSession {
+  id             String                @id @default(cuid())
+  userId         String
+  user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic          String
+  difficulty     String
+  duration       Int
+  style          String
+  status         String                @default("ACTIVE")
+  startedAt      DateTime              @default(now())
+  completedAt    DateTime?
+  remainingSecs  Int?
+  questions      InterviewQuestion[]
+  responses      InterviewResponse[]
+  evaluations    InterviewEvaluation[]
+  transcript     InterviewTranscript[]
+
+  @@index([userId, startedAt])
+  @@index([status, startedAt])
+}
+
+model InterviewQuestion {
+  id          String           @id @default(cuid())
+  sessionId   String
+  session     InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  prompt      String
+  topic       String
+  sequence    Int
+  createdAt   DateTime         @default(now())
+  response    InterviewResponse?
+
+  @@unique([sessionId, sequence])
+  @@index([sessionId, createdAt])
+}
+
+model InterviewResponse {
+  id           String              @id @default(cuid())
+  sessionId    String
+  session      InterviewSession    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  questionId   String?             @unique
+  question     InterviewQuestion?  @relation(fields: [questionId], references: [id], onDelete: SetNull)
+  answer       String
+  createdAt    DateTime            @default(now())
+  evaluation   InterviewEvaluation?
+  transcript   InterviewTranscript?
+
+  @@index([sessionId, createdAt])
+}
+
+model InterviewEvaluation {
+  id                  String           @id @default(cuid())
+  sessionId           String
+  session             InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  responseId          String?          @unique
+  response            InterviewResponse? @relation(fields: [responseId], references: [id], onDelete: SetNull)
+  overallScore        Float?
+  technicalAccuracy   Float?
+  conceptualUnderstanding Float?
+  problemSolving      Float?
+  communicationClarity Float?
+  strengths           Json?
+  improvements        Json?
+  revisionTopics      Json?
+  report              Json?
+  createdAt           DateTime         @default(now())
+
+  @@index([sessionId, createdAt])
+}
+
+model InterviewTranscript {
+  id          String            @id @default(cuid())
+  sessionId   String
+  session     InterviewSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  responseId  String?           @unique
+  response    InterviewResponse? @relation(fields: [responseId], references: [id], onDelete: SetNull)
+  speaker     String
+  content     String
+  timestamp   DateTime          @default(now())
+
+  @@index([sessionId, timestamp])
+}
